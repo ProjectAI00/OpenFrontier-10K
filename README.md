@@ -15,8 +15,9 @@ All examples are **13-gram decontaminated** against held-out December 2026 front
 | Config (`subset`) | Rows | Format | What It Is Used For |
 | :--- | ---: | :--- | :--- |
 | **`default`** *(main)* | **10,051** | Chat `messages` + `prompt`, `reasoning`, `solution` | **Supervised Fine-Tuning (SFT)** & **On-Policy Distillation (OPD)** — teaches deep step-by-step reasoning, GPU kernel fusion, SWE/CLI debugging, research-level math/science, calibrated abstention (not hallucinating), and helpful non-preachy responses. |
-| **`preferences`** | **1,064** | TRL `chosen` / `rejected` chat pairs | **Direct Preference Optimization (DPO / SimPO / ORPO)** — contrasts a programmatically verified passing solution (`chosen`) against a genuine frontier-model failure (`rejected`) on the exact same task. |
-| **`rollouts`** | **2,084** | `prompt`, `completion`, `passed`, `reward`, `advantage` | **Reinforcement Learning (GRPO / RLVR / RLOO)** — multi-attempt rollouts with binary verification rewards and group-normalized advantages. |
+| **`preferences_clean`** *(recommended for DPO)* | **642** | TRL `chosen` / `rejected` chat pairs | **Direct Preference Optimization (DPO / SimPO / ORPO)** — pure genuine model-failure pairs (wrong answers, test/syntax errors, hallucinations, and repetition loops labeled `loop_detected:<verifier_reason>`), with all `422` missing-package sandbox errors removed. |
+| **`preferences`** *(full archive)* | **1,064** | TRL `chosen` / `rejected` chat pairs + `is_infra_error` | Full unfiltered preference split kept for reproducibility (`is_infra_error=True` flags the `422` sandbox `ModuleNotFoundError` / `pip` rows; use `preferences_clean` for training). |
+| **`rollouts`** | **2,084** | `group_id`, `prompt`, `completion`, `passed`, `reward`, `advantage` | **Reinforcement Learning (GRPO / RLVR / RLOO)** — `722` distinct prompt groups (grouped by `group_id`) with **3-valued verification rewards** (`1.0` = verified pass, `0.0` = wrong answer, `-0.5` = repetition-loop / error penalty) and within-group normalized advantages. |
 
 ---
 
@@ -28,10 +29,10 @@ from datasets import load_dataset
 # 1. Main verified reasoning dataset (~10k rows, standard `messages` format)
 ds = load_dataset("aimar00/OpenFrontier-10K", split="train")
 
-# 2. DPO preference pairs (`chosen` vs `rejected` in TRL chat format)
-dpo = load_dataset("aimar00/OpenFrontier-10K", "preferences", split="train")
+# 2. Clean DPO preference pairs (recommended: 642 genuine model-failure pairs)
+dpo = load_dataset("aimar00/OpenFrontier-10K", "preferences_clean", split="train")
 
-# 3. RL / GRPO rollouts with rewards & advantages
+# 3. RL / GRPO rollouts (722 groups via `group_id`, 3-valued reward {-0.5, 0.0, 1.0})
 rl = load_dataset("aimar00/OpenFrontier-10K", "rollouts", split="train")
 ```
 
@@ -66,8 +67,8 @@ The `default` config uses the standard `messages` column (`[{"role": "user", ...
 ## Recommended Post-Training Recipe
 
 1. **Stage 1 — SFT / Distillation (`default` config):** Fine-tune your base/instruct model on `messages` (`10,051` verified traces) to instill deep `<think>` reasoning, kernel/SWE competence, and calibrated abstention.
-2. **Stage 2 — Preference Tuning (`preferences` config):** Run DPO / SimPO / ORPO on the `1,064` `(chosen, rejected)` pairs to suppress real frontier reasoning failure modes.
-3. **Stage 3 — RLVR / GRPO (`rollouts` config):** Use the `2,084` reward-labeled rollouts (or pair with live verifiers) to sharpen pass@1 accuracy and anti-hallucination calibration.
+2. **Stage 2 — Preference Tuning (`preferences_clean` config):** Run DPO / SimPO / ORPO on the `642` clean `(chosen, rejected)` pairs to suppress real frontier reasoning & repetition-loop failure modes.
+3. **Stage 3 — RLVR / GRPO (`rollouts` config):** Use the `2,084` rollouts across `722` groups (`group_id`, 3-valued reward `{-0.5, 0.0, 1.0}`) — or pair with live verifiers — to sharpen pass@1 accuracy and anti-hallucination calibration.
 
 ### Multi-Teacher Diversity
 
@@ -127,8 +128,20 @@ Aggregate statistics from generating and verifying `OpenFrontier-10K` across `~2
 ## Schema Reference
 
 - **`default`:** `id`, `messages`, `prompt`, `reasoning`, `solution`, `domain`, `source`, `model`, `difficulty`, `output_tokens`, `verified`
-- **`preferences`:** `id`, `prompt`, `chosen`, `rejected`, `domain`, `source`, `chosen_model`, `rejected_model`, `rejected_reason`
-- **`rollouts`:** `id`, `prompt`, `completion`, `passed`, `reward`, `advantage`, `domain`, `model`, `output_tokens`
+- **`preferences_clean`:** `id`, `prompt`, `chosen`, `rejected`, `domain`, `source`, `chosen_model`, `rejected_model`, `rejected_reason`
+- **`preferences`:** same as `preferences_clean` + `is_infra_error` (`bool`)
+- **`rollouts`:** `id`, `group_id`, `prompt`, `completion`, `passed`, `reward` (`-0.5` loop/error penalty, `0.0` wrong answer, `1.0` verified pass), `advantage`, `domain`, `model`, `output_tokens`
+
+---
+
+## Changelog & Independent Audit
+
+- **v1.1 (2026-12-24):**
+  - Added **`preferences_clean`** (`642` rows) removing `422` sandbox missing-package / `pip` errors (`ModuleNotFoundError` / `CalledProcessError`) from `preferences`, and added `is_infra_error` to the full `preferences` split for backward compatibility.
+  - Relabeled `240` repetition-loop rejections (`trace_verified`, `kernel_syntax_ok`, `mcq_match`, `tests_passed`, `exact_match` where `loop_detected=True`) to explicit `loop_detected:<verifier_reason>` labels.
+  - Added explicit **`group_id`** (`722` groups) to `rollouts` and corrected documentation to reflect the exact 3-valued reward distribution (`-0.5`: `294`, `0.0`: `1,086`, `1.0`: `704`).
+  - *Thanks to **Alex Bone** (`@Vikingdude81` / `@cryptus_radarus`) for the [independent local audit](https://huggingface.co/datasets/aimar00/OpenFrontier-10K/discussions/1) that caught all three issues.*
+- **v1.0 (2026-12-23):** Initial public release (`default` 10,051, `preferences` 1,064, `rollouts` 2,084) + Parquet `row_group_size=250` viewer optimization.
 
 ---
 
