@@ -134,13 +134,9 @@ Aggregate statistics from generating and verifying `OpenFrontier-10K` across `~2
 
 ---
 
-## Changelog & Independent Audit
+## Changelog
 
-- **v1.1 (2026-12-24):**
-  - Added **`preferences_clean`** (`642` rows) removing `422` sandbox missing-package / `pip` errors (`ModuleNotFoundError` / `CalledProcessError`) from `preferences`, and added `is_infra_error` to the full `preferences` split for backward compatibility.
-  - Relabeled `240` repetition-loop rejections (`trace_verified`, `kernel_syntax_ok`, `mcq_match`, `tests_passed`, `exact_match` where `loop_detected=True`) to explicit `loop_detected:<verifier_reason>` labels.
-  - Added explicit **`group_id`** (`722` groups) to `rollouts` and corrected documentation to reflect the exact 3-valued reward distribution (`-0.5`: `294`, `0.0`: `1,086`, `1.0`: `704`).
-  - *Thanks to **Alex Bone** (`@Vikingdude81` / `@cryptus_radarus`) for the [independent local audit](https://huggingface.co/datasets/aimar00/OpenFrontier-10K/discussions/1) that caught all three issues.*
+- **v1.1 (2026-12-24):** Added `preferences_clean` (`642` rows, removing `422` sandbox missing-package errors), added `is_infra_error` to `preferences`, relabeled `240` repetition-loop rejections to `loop_detected:<verifier_reason>`, and added `group_id` (`722` groups) + 3-valued reward documentation (`-0.5`, `0.0`, `1.0`) to `rollouts` *(thanks to `@Vikingdude81` for flagging in [Discussion #1](https://huggingface.co/datasets/aimar00/OpenFrontier-10K/discussions/1))*.
 - **v1.0 (2026-12-23):** Initial public release (`default` 10,051, `preferences` 1,064, `rollouts` 2,084) + Parquet `row_group_size=250` viewer optimization.
 
 ---
