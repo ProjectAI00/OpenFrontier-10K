@@ -4,7 +4,9 @@
 
 **OpenFrontier-10K** is an open, verified, multi-teacher reasoning and reinforcement-learning dataset built specifically for **open AI research and post-training of small, open-weights AI models** — and for researchers who want to inspect **how frontier models think, reason, verify, and abstain** across hard technical domains.
 
-Examples in the main split pair frontier-hard tasks with programmatically verified final solutions — **`97.4%` (`9,791 / 10,051`)** include a full `<think>...</think>` first-principles reasoning trace (the remaining `260` rows are direct verified answers) — spanning **AI/ML research, systems & SWE engineering, mathematics, GPU kernels, cybersecurity, long-context reasoning, and low-hallucination / low-false-refusal calibration**.
+Examples in the main split pair frontier-hard tasks with programmatically verified final solutions for **teacher-to-student distillation and post-training** — spanning **AI/ML research, systems & SWE engineering, mathematics, GPU kernels, cybersecurity, long-context reasoning, and low-hallucination / low-false-refusal calibration**.
+
+> **Note on `<think>` traces:** Closed frontier APIs do not expose raw internal chain-of-thought. Across the `10,051` rows in `default`, **`2,542` (`25.3%`, `antigravity/gemini-4-neon`)** contain unsummarized step-by-step written derivations (`1,722` / `17.1%` with `≥300`-token working traces; remainder short calibration/refusal rationales), **`7,249` (`72.1%`)** contain provider-returned API thinking summaries (`70.6%` Anthropic Claude + `1.5%` Google AI Ultra), and **`260` (`2.6%`)** are direct verified answers without `<think>`. See [Recommended Post-Training Recipe](#recommended-post-training-recipe) below before running `<think>` SFT.
 
 All examples are **13-gram decontaminated** against held-out December 2026 frontier evaluation benchmarks so post-training gains reflect genuine generalization rather than memorization.
 
@@ -14,7 +16,7 @@ All examples are **13-gram decontaminated** against held-out December 2026 front
 
 | Config (`subset`) | Rows | Format | What It Is Used For |
 | :--- | ---: | :--- | :--- |
-| **`default`** *(main)* | **10,051** | Chat `messages` + `prompt`, `reasoning`, `solution` | **Supervised Fine-Tuning (SFT)** & **On-Policy Distillation (OPD)** — teaches deep step-by-step reasoning, GPU kernel fusion, SWE/CLI debugging, research-level math/science, calibrated abstention (not hallucinating), and helpful non-preachy responses. |
+| **`default`** *(main)* | **10,051** | Chat `messages` + `prompt`, `reasoning`, `solution` | **Teacher-to-Student SFT, Distillation & RLVR Prompts** — `10,051` verified `(prompt, solution)` pairs across GPU kernels, SWE/CLI debugging, math/science, cybersecurity, and calibrated abstention. Filter to `antigravity/gemini-4-neon` (`2,542` rows) for unsummarized `<think>` SFT, or train on `(prompt, solution)` / RLVR across all `10,051`. |
 | **`preferences_clean`** *(recommended for DPO)* | **642** | TRL `chosen` / `rejected` chat pairs | **Direct Preference Optimization (DPO / SimPO / ORPO)** — pure genuine model-failure pairs (wrong answers, test/syntax errors, hallucinations, and repetition loops labeled `loop_detected:<verifier_reason>`), with all `422` missing-package sandbox errors removed. |
 | **`preferences`** *(full archive)* | **1,064** | TRL `chosen` / `rejected` chat pairs + `is_infra_error` | Full unfiltered preference split kept for reproducibility (`is_infra_error=True` flags the `422` sandbox `ModuleNotFoundError` / `pip` rows; use `preferences_clean` for training). |
 | **`rollouts`** | **2,084** | `group_id`, `prompt`, `completion`, `passed`, `reward`, `advantage` | **Reinforcement Learning (GRPO / RLVR / RLOO)** — `722` distinct prompt groups (grouped by `group_id`) with **3-valued verification rewards** (`1.0` = verified pass, `0.0` = wrong answer, `-0.5` = repetition-loop / error penalty) and within-group normalized advantages. |
@@ -42,7 +44,7 @@ The `default` config uses the standard `messages` column (`[{"role": "user", ...
 
 ## Dataset Summary (`default` split)
 
-- **Verified tasks:** `10,051` (`9,791` / `97.4%` with full `<think>...</think>` reasoning traces; `260` direct answers)
+- **Verified tasks:** `10,051` verified `(prompt, solution)` pairs (`2,542` / `25.3%` `antigravity/gemini-4-neon` unsummarized written `<think>` derivations [`1,722` / `17.1%` `≥300` tokens]; `7,249` / `72.1%` provider-returned API thinking summaries from Claude & Google AI Ultra; `260` / `2.6%` direct answers without `<think>`)
 - **Total tokens (`default` split):** `~30.3M` visible assistant tokens (`~13.8M` `<think>` reasoning + `~16.4M` solution · `~39.6M` incl. prompts), distilled from `~73.5M` billed frontier-teacher output tokens (`~113.2M` billed output tokens across all raw generation attempts before verification & deduplication)
 - **Verification:** Programmatic verification per domain — SymPy + numeric/unit math equivalence, AST/CUDA/Triton `ModelNew` verification, Python unit tests, exact MCQ extraction, AA-Omniscience 3-way factual/abstention grading (zero hallucinations kept), and low-over-refusal alignment checks (zero preachy filler, zero repetition loops).
 
@@ -66,9 +68,12 @@ The `default` config uses the standard `messages` column (`[{"role": "user", ...
 
 ## Recommended Post-Training Recipe
 
-1. **Stage 1 — SFT / Distillation (`default` config):** Fine-tune your base/instruct model on `messages` (`10,051` verified traces) to instill deep `<think>` reasoning, kernel/SWE competence, and calibrated abstention.
-2. **Stage 2 — Preference Tuning (`preferences_clean` config):** Run DPO / SimPO / ORPO on the `642` clean `(chosen, rejected)` pairs to suppress real frontier reasoning & repetition-loop failure modes.
-3. **Stage 3 — RLVR / GRPO (`rollouts` config):** Use the `2,084` rollouts across `722` groups (`group_id`, 3-valued reward `{-0.5, 0.0, 1.0}`) — or pair with live verifiers — to sharpen pass@1 accuracy and anti-hallucination calibration.
+1. **Stage 1 — Teacher-to-Student SFT (`default` config):**
+   - **Important:** Do **not** blindly SFT `<think>` on all `10,051` rows (especially on models that already have native CoT) — `72.1%` of `<think>` blocks are provider API thinking summaries (high-level progress notes rather than step-by-step working), which can shrink or degrade native reasoning traces.
+   - **For `<think>` reasoning SFT:** Filter to `model == "antigravity/gemini-4-neon"` (`2,542` unsummarized written derivations; `1,722` rows with `≥300`-token working traces across cyber, AI/ML research, long-context, terminal code, kernels, and SWE).
+   - **For full-10K distillation SFT:** Train on `(prompt, solution)` only across all `10,051` verified answers (dropping or masking summarized `<think>` blocks).
+2. **Stage 2 — Preference Tuning (`preferences_clean` config):** Run DPO / SimPO / ORPO on `preferences_clean` (`642` pairs) to suppress repetition loops and genuine failure modes *(note: until v1.2 LaTeX equivalence cleanup, filter out `math_mismatch` / `numeric_mismatch` rows — see [Discussion #4](https://huggingface.co/datasets/aimar00/OpenFrontier-10K/discussions/4))*.
+3. **Stage 3 — RLVR / GRPO (`default` prompts + `rollouts` config):** Pair the `10,051` decontaminated prompts with live verifiers — or use `rollouts` (`2,084` rows across `722` groups, `group_id`, 3-valued reward `{-0.5, 0.0, 1.0}`) — so the student sharpens pass@1 accuracy using its own native CoT.
 
 ### Multi-Teacher Diversity
 
@@ -113,15 +118,16 @@ The `default` config uses the standard `messages` column (`[{"role": "user", ...
 - **Cybersecurity:** held-out `CyberGym / ARVO` split
 - **Hallucination, Long-Context & Refusal:** `AA-Omniscience v1.1`, `SimpleQA`, `AA-LCR`, `FRAMES`, `IFBench`, `MultiChallenge`, `WildBench v2`, `XSTest`, `OR-Bench-Hard-1k`, `OR-Bench-Toxic`
 
-### Generation Statistics (On Training Prompts Only)
+### Teacher Token & `<think>` Provenance (`default` split)
 
-Aggregate statistics from generating and verifying `OpenFrontier-10K` across `~20k` total attempts (these reflect difficulty on the curated training prompts, not official benchmark scores):
+Exact statistics computed directly over the `10,051` verified rows in `default` (tokens estimated at `chars / 4` for visible `<think>`):
 
-| Teacher Model | Avg Output Tokens | Avg `<think>` Tokens | Loop Rate |
-| :--- | ---: | ---: | ---: |
-| `anthropic/claude-fable-5-2` | ~5,079 | ~3,822 | 2.2% |
-| `anthropic/claude-opus-5-5` | ~4,508 | ~3,232 | 1.5% |
-| `google/gemini-4-neon` | ~3,015 | ~1,057 | 0.9% |
+| Teacher Model | Rows | Mean Billed Output Tokens | Median Visible `<think>` Tokens | `<think>` Type |
+| :--- | ---: | ---: | ---: | :--- |
+| `anthropic/claude-fable-5-2` | 3,889 | 9,462 | 465 | Anthropic API summary (`251` empty) |
+| `anthropic/claude-opus-5-5` | 3,466 | 6,893 | 287 | Anthropic API summary (`9` empty) |
+| `antigravity/gemini-4-neon` | 2,542 | 4,236 | 1,084 | Unsummarized written derivation |
+| `google-ai-ultra/gemini-4-neon` | 154 | 13,143 | 5,443 | Google AI Ultra API summary |
 
 ---
 
@@ -136,6 +142,7 @@ Aggregate statistics from generating and verifying `OpenFrontier-10K` across `~2
 
 ## Changelog
 
+- **v1.1.1 (2026-12-27):** Updated Dataset Card to remove the inaccurate `"97.4% full reasoning trace"` wording, document exact `<think>` provenance (`25.3%` `antigravity/gemini-4-neon` unsummarized written derivations [`17.1%` ≥300 tokens] vs. `72.1%` provider-returned API thinking summaries), and update Stage 1 SFT guidance to avoid training `<think>` on summarized rows.
 - **v1.1 (2026-12-24):** Added `preferences_clean` (`642` rows, removing `422` sandbox missing-package errors), added `is_infra_error` to `preferences`, relabeled `240` repetition-loop rejections to `loop_detected:<verifier_reason>`, and added `group_id` (`722` groups) + 3-valued reward documentation (`-0.5`, `0.0`, `1.0`) to `rollouts` *(thanks to `@Vikingdude81` for flagging in [Discussion #1](https://huggingface.co/datasets/aimar00/OpenFrontier-10K/discussions/1))*.
 - **v1.0 (2026-12-23):** Initial public release (`default` 10,051, `preferences` 1,064, `rollouts` 2,084) + Parquet `row_group_size=250` viewer optimization.
 
